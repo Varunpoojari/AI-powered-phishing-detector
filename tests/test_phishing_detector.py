@@ -1,0 +1,55 @@
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+from phishing_detector import PhishingDetector  # noqa: E402
+
+
+@pytest.fixture
+def detector():
+    return PhishingDetector()
+
+
+def test_benign_email_is_safe(detector):
+    result = detector.analyze_email("Lunch tomorrow at noon?", {})
+    assert result["risk_level"] == "Safe"
+    assert result["risk_score"] == 0.0
+    assert result["suspicious_patterns_found"] == []
+
+
+def test_matching_is_case_insensitive(detector):
+    result = detector.analyze_email("URGENT notice", {})
+    assert "urgent" in result["suspicious_patterns_found"]
+
+
+def test_each_pattern_adds_score(detector):
+    one = detector.analyze_email("urgent", {})
+    two = detector.analyze_email("urgent and verify your account", {})
+    assert two["risk_score"] > one["risk_score"]
+
+
+def test_score_is_capped_at_one(detector):
+    text = (
+        "urgent: account will be suspended, verify your account, "
+        "send banking details and credit card, click the link, "
+        "limited time, password expired"
+    )
+    result = detector.analyze_email(text, {})
+    assert result["risk_score"] == 1.0
+    assert result["risk_level"] == "High"
+
+
+@pytest.mark.parametrize(
+    "text,level",
+    [
+        ("hello", "Safe"),
+        ("urgent", "Safe"),  # 0.2 is below the Low threshold
+        ("urgent, click the link", "Low"),  # 0.4
+        ("urgent, click the link, limited time", "Medium"),  # 0.6
+    ],
+)
+def test_risk_levels(detector, text, level):
+    assert detector.analyze_email(text, {})["risk_level"] == level
