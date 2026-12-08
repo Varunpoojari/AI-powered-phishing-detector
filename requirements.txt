@@ -1,5 +1,5 @@
 # Core dependencies
-typing
+# None: the detector only uses the Python standard library (3.8+).
 
 # Future dependencies as we expand the project
 # nltk
