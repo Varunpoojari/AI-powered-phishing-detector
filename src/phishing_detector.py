@@ -3,18 +3,24 @@ from typing import Dict
 
 class PhishingDetector:
     def __init__(self):
-        # Common phishing keywords and patterns
-        self.suspicious_patterns = [
-            r'urgent',
-            r'account.*suspend',
-            r'verify.*account',
-            r'banking.*detail',
-            r'credit.*card',
-            r'click.*link',
-            r'limited.*time',
-            r'password.*expired'
-        ]
-        
+        # Common phishing keywords and patterns. The keys are the labels reported
+        # in results; the values are the regexes actually matched.
+        # Phrases may span line breaks (emails are hard-wrapped) but only within a
+        # short window, and terms are anchored on word boundaries so that e.g.
+        # "insurgent" does not match "urgent".
+        gap = r'[\s\S]{0,60}?'
+        self._compiled_patterns = {
+            r'urgent': re.compile(r'\burgent'),
+            r'account.*suspend': re.compile(r'\baccount\b' + gap + r'\bsuspend'),
+            r'verify.*account': re.compile(r'\bverify\b' + gap + r'\baccount'),
+            r'banking.*detail': re.compile(r'\bbanking\b' + gap + r'\bdetail'),
+            r'credit.*card': re.compile(r'\bcredit\b' + gap + r'\bcard'),
+            r'click.*link': re.compile(r'\bclick\w*' + gap + r'\blink'),
+            r'limited.*time': re.compile(r'\blimited\b' + gap + r'\btime'),
+            r'password.*expired': re.compile(r'\bpassword\b' + gap + r'\bexpire'),
+        }
+        self.suspicious_patterns = list(self._compiled_patterns)
+
         # Initialize risk score thresholds
         self.LOW_RISK = 0.3
         self.MEDIUM_RISK = 0.6
@@ -26,8 +32,8 @@ class PhishingDetector:
         matches = []
         risk_score = 0.0
         
-        for pattern in self.suspicious_patterns:
-            if re.search(pattern, content):
+        for pattern, regex in self._compiled_patterns.items():
+            if regex.search(content):
                 matches.append(pattern)
                 risk_score += 0.2
         

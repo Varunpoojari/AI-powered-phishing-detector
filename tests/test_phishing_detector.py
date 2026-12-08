@@ -53,3 +53,19 @@ def test_score_is_capped_at_one(detector):
 )
 def test_risk_levels(detector, text, level):
     assert detector.analyze_email(text, {})["risk_level"] == level
+
+
+def test_keywords_match_on_word_boundaries(detector):
+    result = detector.analyze_email("The insurgent group was mentioned in the news", {})
+    assert result["suspicious_patterns_found"] == []
+
+
+def test_phrases_wrapped_across_lines_are_detected(detector):
+    result = detector.analyze_email("Please verify your\naccount today", {})
+    assert "verify.*account" in result["suspicious_patterns_found"]
+
+
+def test_distant_terms_do_not_form_a_phrase(detector):
+    filler = "x" * 200
+    result = detector.analyze_email(f"verify {filler} account", {})
+    assert "verify.*account" not in result["suspicious_patterns_found"]
