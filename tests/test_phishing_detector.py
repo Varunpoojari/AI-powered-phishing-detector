@@ -69,3 +69,18 @@ def test_distant_terms_do_not_form_a_phrase(detector):
     filler = "x" * 200
     result = detector.analyze_email(f"verify {filler} account", {})
     assert "verify.*account" not in result["suspicious_patterns_found"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ur\u200bgent",  # zero-width space
+        "ur\u00adgent",  # soft hyphen
+        "ur\u2060gent",  # word joiner
+        "\uff35\uff32\uff27\uff25\uff2e\uff34",  # fullwidth letters
+        "\U0001d42e\U0001d42b\U0001d420\U0001d41e\U0001d427\U0001d42d",  # math bold
+    ],
+)
+def test_obfuscated_keywords_are_detected(detector, text):
+    result = detector.analyze_email(text, {})
+    assert result["suspicious_patterns_found"] == ["urgent"]

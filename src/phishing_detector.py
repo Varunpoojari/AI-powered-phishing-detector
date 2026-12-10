@@ -1,5 +1,17 @@
 import re
+import unicodedata
 from typing import Dict
+
+
+def normalize_text(text: str) -> str:
+    """Undo common tricks that hide keywords from pattern matching.
+
+    NFKC folds compatibility forms such as fullwidth or "mathematical" letters,
+    and dropping format characters removes zero-width spaces and soft hyphens
+    placed inside words. Look-alike letters from other alphabets are not mapped.
+    """
+    folded = unicodedata.normalize("NFKC", text)
+    return "".join(ch for ch in folded if unicodedata.category(ch) != "Cf").lower()
 
 class PhishingDetector:
     def __init__(self):
@@ -28,7 +40,7 @@ class PhishingDetector:
 
     def analyze_email(self, email_content: str, email_metadata: Dict) -> Dict:
         """Analyzes email content and metadata for potential phishing attempts."""
-        content = email_content.lower()
+        content = normalize_text(email_content)
         matches = []
         risk_score = 0.0
         
