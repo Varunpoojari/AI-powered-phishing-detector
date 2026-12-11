@@ -4,7 +4,8 @@ A Python-based tool that uses Natural Language Processing techniques to detect p
 
 ## Features
 
-- Analyzes email content and metadata for suspicious patterns
+- Analyzes email content for suspicious phrases
+- Flags deceptive links: visible address that differs from the real destination, IP-address and punycode hosts, and `user@host` tricks
 - Provides risk scoring and classification
 - Easy to use and extend
 

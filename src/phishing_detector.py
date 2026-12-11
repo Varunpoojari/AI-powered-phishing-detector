@@ -1,6 +1,85 @@
+import ipaddress
 import re
 import unicodedata
-from typing import Dict
+from html.parser import HTMLParser
+from typing import Dict, List, Tuple
+from urllib.parse import urlsplit
+
+URL_PATTERN = re.compile(r'\bhttps?://[^\s<>"\']+', re.IGNORECASE)
+# Visible link text that itself reads as an address, e.g. "www.bank.com/login"
+ADDRESS_TEXT = re.compile(r'^(?:https?://)?(?:[\w-]+\.)+[a-z]{2,}(?:[/?#:]\S*)?$', re.IGNORECASE)
+LINK_SCORE = 0.3
+
+
+class _AnchorCollector(HTMLParser):
+    """Collect (href, visible text) for every anchor in an HTML email."""
+
+    def __init__(self):
+        super().__init__()
+        self.anchors: List[Tuple[str, str]] = []
+        self._href = None
+        self._text: List[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self._href = dict(attrs).get("href") or ""
+            self._text = []
+
+    def handle_data(self, data):
+        if self._href is not None:
+            self._text.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self._href is not None:
+            self.anchors.append((self._href, "".join(self._text).strip()))
+            self._href = None
+
+
+def _split(url: str):
+    try:
+        return urlsplit(url if "://" in url else "//" + url)
+    except ValueError:  # e.g. an unclosed IPv6 bracket
+        return None
+
+
+def _host(url: str) -> str:
+    parts = _split(url)
+    host = (parts.hostname or "") if parts else ""
+    return host[4:] if host.startswith("www.") else host
+
+
+def _same_site(shown: str, actual: str) -> bool:
+    return shown == actual or actual.endswith("." + shown) or shown.endswith("." + actual)
+
+
+def find_link_indicators(content: str) -> List[str]:
+    """Return the labels of deceptive-link tricks found in a plain or HTML email."""
+    collector = _AnchorCollector()
+    collector.feed(content)
+    collector.close()
+    found = set()
+
+    for href, text in collector.anchors:
+        if href.lower().startswith(("http://", "https://")) and ADDRESS_TEXT.match(text):
+            shown, actual = _host(text), _host(href)
+            if shown and actual and not _same_site(shown, actual):
+                found.add("link_text_mismatch")
+
+    for url in URL_PATTERN.findall(content) + [href for href, _ in collector.anchors]:
+        parts = _split(url)
+        if not parts or parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+            continue
+        host = parts.hostname
+        try:
+            ipaddress.ip_address(host)
+            found.add("link_to_ip_address")
+        except ValueError:
+            if any(label.startswith("xn--") for label in host.split(".")):
+                found.add("link_punycode_host")
+        if "@" in parts.netloc:  # https://bank.com@evil.example goes to evil.example
+            found.add("link_hidden_destination")
+
+    return sorted(found)
 
 
 def normalize_text(text: str) -> str:
@@ -48,6 +127,12 @@ class PhishingDetector:
             if regex.search(content):
                 matches.append(pattern)
                 risk_score += 0.2
+
+        # Links are checked on the original text: normalising lower-cases the
+        # markup and is only meant for keyword matching
+        for label in find_link_indicators(email_content):
+            matches.append(label)
+            risk_score += LINK_SCORE
         
         risk_score = min(risk_score, 1.0)
         

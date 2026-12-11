@@ -84,3 +84,33 @@ def test_distant_terms_do_not_form_a_phrase(detector):
 def test_obfuscated_keywords_are_detected(detector, text):
     result = detector.analyze_email(text, {})
     assert result["suspicious_patterns_found"] == ["urgent"]
+
+
+@pytest.mark.parametrize(
+    "content,label",
+    [
+        ('<a href="https://evil.example/x">www.mybank.com</a>', "link_text_mismatch"),
+        ('<A HREF="https://mybank.com.evil.example">https://mybank.com</A>', "link_text_mismatch"),
+        ("Sign in at http://203.0.113.7/login today", "link_to_ip_address"),
+        ("See https://xn--mybnk-3ve.example/", "link_punycode_host"),
+        ("See https://mybank.com@evil.example/", "link_hidden_destination"),
+    ],
+)
+def test_deceptive_links_are_reported(content, label):
+    result = PhishingDetector().analyze_email(content, {})
+    assert label in result["suspicious_patterns_found"]
+    assert result["risk_level"] != "Safe"
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        '<a href="https://www.mybank.com/login">mybank.com</a>',
+        '<a href="https://secure.mybank.com/">mybank.com</a>',
+        '<a href="https://news.example/story">Read the full story</a>',
+        "Docs are at https://example.org/guide?mail=a@b.com",
+        "Broken link http://[oops should not crash",
+    ],
+)
+def test_ordinary_links_are_not_reported(content):
+    assert PhishingDetector().analyze_email(content, {})["suspicious_patterns_found"] == []
