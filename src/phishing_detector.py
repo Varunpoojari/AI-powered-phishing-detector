@@ -1,6 +1,9 @@
 import ipaddress
 import re
+import sys
 import unicodedata
+from email import message_from_bytes, policy
+from email.utils import parseaddr
 from html.parser import HTMLParser
 from typing import Dict, List, Tuple
 from urllib.parse import urlsplit
@@ -9,6 +12,12 @@ URL_PATTERN = re.compile(r'\bhttps?://[^\s<>"\']+', re.IGNORECASE)
 # Visible link text that itself reads as an address, e.g. "www.bank.com/login"
 ADDRESS_TEXT = re.compile(r'^(?:https?://)?(?:[\w-]+\.)+[a-z]{2,}(?:[/?#:]\S*)?$', re.IGNORECASE)
 LINK_SCORE = 0.3
+HEADER_SCORES = {
+    "reply_to_domain_mismatch": 0.2,
+    "spf_failed": 0.2,
+    "dkim_failed": 0.2,
+    "dmarc_failed": 0.4,
+}
 
 
 class _AnchorCollector(HTMLParser):
@@ -82,6 +91,56 @@ def find_link_indicators(content: str) -> List[str]:
     return sorted(found)
 
 
+def _address_domain(header_value) -> str:
+    address = parseaddr(str(header_value or ""))[1]
+    return address.rpartition("@")[2].lower() if "@" in address else ""
+
+
+def find_header_indicators(message) -> List[str]:
+    """Return labels for suspicious headers of a parsed email message."""
+    found = []
+
+    sender, reply_to = _address_domain(message["From"]), _address_domain(message["Reply-To"])
+    if sender and reply_to and not _same_site(sender, reply_to):
+        found.append("reply_to_domain_mismatch")
+
+    # Only the first Authentication-Results header is read: receiving servers add
+    # theirs at the top, and any further down may have been written by the sender.
+    results = str((message.get_all("Authentication-Results") or [""])[0]).lower()
+    for method in ("spf", "dkim", "dmarc"):
+        verdicts = re.findall(r"\b%s\s*=\s*(\w+)" % method, results)
+        # A message can carry several DKIM signatures; one valid one is enough
+        if "fail" in verdicts and "pass" not in verdicts:
+            found.append(f"{method}_failed")
+
+    return found
+
+
+def _part_text(part) -> str:
+    try:
+        return part.get_content()
+    except (LookupError, ValueError):  # unknown or broken charset declaration
+        return (part.get_payload(decode=True) or b"").decode("utf-8", errors="replace")
+
+
+def read_eml(raw: bytes) -> Tuple[str, Dict, List[str]]:
+    """Parse a raw email into (body text, metadata, header indicators)."""
+    message = message_from_bytes(raw, policy=policy.default)
+    body = "\n".join(
+        _part_text(part)
+        for part in message.walk()
+        if part.get_content_type() in ("text/plain", "text/html")
+        and part.get_content_disposition() != "attachment"
+    )
+    subject = str(message["Subject"] or "")
+    metadata = {
+        "sender": str(message["From"] or ""),
+        "subject": subject,
+        "date": str(message["Date"] or ""),
+    }
+    return f"{subject}\n{body}", metadata, find_header_indicators(message)
+
+
 def normalize_text(text: str) -> str:
     """Undo common tricks that hide keywords from pattern matching.
 
@@ -134,6 +193,10 @@ class PhishingDetector:
             matches.append(label)
             risk_score += LINK_SCORE
         
+        for label in email_metadata.get("header_indicators", []):
+            matches.append(label)
+            risk_score += HEADER_SCORES[label]
+
         risk_score = min(risk_score, 1.0)
         
         if risk_score >= self.HIGH_RISK:
@@ -151,8 +214,26 @@ class PhishingDetector:
             "suspicious_patterns_found": matches
         }
 
-def main():
+def print_results(results: Dict) -> None:
+    print("\nPhishing Detection Results:")
+    print(f"Risk Level: {results['risk_level']}")
+    print(f"Risk Score: {results['risk_score']:.2f}")
+    print("Suspicious Patterns Found:", ", ".join(results['suspicious_patterns_found']))
+
+
+def main(argv=None):
+    """Analyse the .eml files given as arguments, or a built-in sample."""
+    paths = sys.argv[1:] if argv is None else argv
     detector = PhishingDetector()
+
+    if paths:
+        for path in paths:
+            with open(path, "rb") as handle:
+                content, metadata, indicators = read_eml(handle.read())
+            metadata["header_indicators"] = indicators
+            print(f"\n== {path}")
+            print_results(detector.analyze_email(content, metadata))
+        return
     
     sample_email = """
     URGENT: Your account will be suspended!
@@ -172,12 +253,7 @@ def main():
         "date": "2024-02-02"
     }
     
-    results = detector.analyze_email(sample_email, sample_metadata)
-    
-    print("\nPhishing Detection Results:")
-    print(f"Risk Level: {results['risk_level']}")
-    print(f"Risk Score: {results['risk_score']:.2f}")
-    print("Suspicious Patterns Found:", ", ".join(results['suspicious_patterns_found']))
+    print_results(detector.analyze_email(sample_email, sample_metadata))
 
 if __name__ == "__main__":
     main()

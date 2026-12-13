@@ -5,7 +5,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from phishing_detector import PhishingDetector  # noqa: E402
+from phishing_detector import PhishingDetector, main, read_eml  # noqa: E402
 
 
 @pytest.fixture
@@ -114,3 +114,62 @@ def test_deceptive_links_are_reported(content, label):
 )
 def test_ordinary_links_are_not_reported(content):
     assert PhishingDetector().analyze_email(content, {})["suspicious_patterns_found"] == []
+
+
+def eml(headers="", body="Hello, the meeting moved to 3pm."):
+    return (
+        "From: Accounts <billing@bank.example>\n"
+        "Subject: Notice\n"
+        f"{headers}"
+        "Content-Type: text/plain; charset=utf-8\n\n"
+        f"{body}\n"
+    ).encode()
+
+
+def test_clean_message_has_no_header_indicators():
+    assert read_eml(eml("Reply-To: help@mail.bank.example\n"))[2] == []
+
+
+def test_reply_to_another_domain_is_flagged():
+    assert read_eml(eml("Reply-To: help@evil.example\n"))[2] == ["reply_to_domain_mismatch"]
+
+
+def test_authentication_failures_are_flagged():
+    header = "Authentication-Results: mx.example; spf=fail; dkim=fail; dmarc=fail\n"
+
+    assert read_eml(eml(header))[2] == ["spf_failed", "dkim_failed", "dmarc_failed"]
+
+
+def test_only_the_topmost_authentication_results_header_is_trusted():
+    headers = (
+        "Authentication-Results: mx.example; dmarc=fail\n"
+        "Authentication-Results: forged.example; dmarc=pass\n"
+    )
+
+    assert read_eml(eml(headers))[2] == ["dmarc_failed"]
+
+
+def test_one_passing_dkim_signature_is_enough():
+    header = "Authentication-Results: mx.example; dkim=fail; dkim=pass\n"
+
+    assert read_eml(eml(header))[2] == []
+
+
+def test_unknown_charset_still_reads_the_body():
+    raw = eml(body="urgent").replace(b"charset=utf-8", b"charset=not-a-charset")
+
+    assert "urgent" in read_eml(raw)[0]
+
+
+def test_eml_files_are_scored_from_the_command_line(tmp_path, capsys):
+    path = tmp_path / "message.eml"
+    path.write_bytes(eml(
+        "Authentication-Results: mx.example; dmarc=fail\n",
+        body="URGENT: verify your account",
+    ))
+
+    main([str(path)])
+
+    output = capsys.readouterr().out
+    assert "Risk Level: High" in output
+    assert "dmarc_failed" in output

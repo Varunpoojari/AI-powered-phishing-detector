@@ -6,6 +6,7 @@ A Python-based tool that uses Natural Language Processing techniques to detect p
 
 - Analyzes email content for suspicious phrases
 - Flags deceptive links: visible address that differs from the real destination, IP-address and punycode hosts, and `user@host` tricks
+- Reads real `.eml` files and checks headers: Reply-To domain mismatch and SPF, DKIM or DMARC failures
 - Provides risk scoring and classification
 - Easy to use and extend
 
@@ -13,19 +14,20 @@ A Python-based tool that uses Natural Language Processing techniques to detect p
 
 1. Clone the repository:
 ```bash
-git clone https://github.com/Varunpoojari/phishing-email-detector.git
-cd phishing-email-detector
+git clone https://github.com/Varunpoojari/AI-powered-phishing-detector.git
+cd AI-powered-phishing-detector
 ```
 
 2. Run the detector:
 ```bash
-python3 phishing_detector.py
+python3 src/phishing_detector.py                 # built-in sample
+python3 src/phishing_detector.py message.eml     # your own messages
 ```
 
 ## Usage
 
 ```python
-from phishing_detector import PhishingDetector
+from phishing_detector import PhishingDetector  # with src/ on PYTHONPATH
 
 detector = PhishingDetector()
 results = detector.analyze_email(email_content, email_metadata)
