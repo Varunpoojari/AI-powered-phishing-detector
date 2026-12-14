@@ -90,7 +90,8 @@ def find_link_indicators(content: str) -> List[str]:
                 found.add("link_text_mismatch")
 
     for url in URL_PATTERN.findall(content) + [href for href, _ in collector.anchors]:
-        parts = _split(url)
+        # Strip before parsing: "[::1]." is rejected as a whole
+        parts = _split(url.rstrip(TRAILING_PUNCTUATION))
         if not parts or parts.scheme.lower() not in ("http", "https") or not parts.hostname:
             continue
         host = parts.hostname.rstrip(TRAILING_PUNCTUATION)
