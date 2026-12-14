@@ -5,7 +5,12 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from phishing_detector import PhishingDetector, main, read_eml  # noqa: E402
+from phishing_detector import (  # noqa: E402
+    PhishingDetector,
+    find_link_indicators,
+    main,
+    read_eml,
+)
 
 
 @pytest.fixture
@@ -124,6 +129,28 @@ def eml(headers="", body="Hello, the meeting moved to 3pm."):
         "Content-Type: text/plain; charset=utf-8\n\n"
         f"{body}\n"
     ).encode()
+
+
+@pytest.mark.parametrize("content", [
+    "Sign in at http://192.0.2.1.",
+    "Sign in (http://192.0.2.1), then reply",
+    "Sign in at http://3221225985/login",
+    "Sign in at http://0xC0000201/",
+    "Sign in at http://0300.0.2.1/",
+    "Sign in at http://[2001:db8::1].",
+])
+def test_ip_links_are_reported_despite_punctuation_or_encoding(content):
+    assert "link_to_ip_address" in find_link_indicators(content)
+
+
+@pytest.mark.parametrize("content", [
+    "Read http://example.com.",
+    "Docs: http://2024.example.com/report",
+    "See http://v2.example.org)",
+])
+def test_numbered_domain_names_are_not_ip_links(content):
+    assert find_link_indicators(content) == []
+
 
 
 def test_clean_message_has_no_header_indicators():

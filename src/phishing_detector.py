@@ -12,6 +12,11 @@ URL_PATTERN = re.compile(r'\bhttps?://[^\s<>"\']+', re.IGNORECASE)
 # Visible link text that itself reads as an address, e.g. "www.bank.com/login"
 ADDRESS_TEXT = re.compile(r'^(?:https?://)?(?:[\w-]+\.)+[a-z]{2,}(?:[/?#:]\S*)?$', re.IGNORECASE)
 LINK_SCORE = 0.3
+# Browsers also accept an IPv4 address as one number, in hex or octal, or with
+# fewer than four parts. No domain name is made only of numbers like these.
+NUMERIC_HOST = re.compile(r'(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+)){0,3}', re.IGNORECASE)
+# Punctuation of the surrounding sentence that a plain-text URL match picks up
+TRAILING_PUNCTUATION = ".,;:!?)}*"
 HEADER_SCORES = {
     "reply_to_domain_mismatch": 0.2,
     "spf_failed": 0.2,
@@ -57,6 +62,16 @@ def _host(url: str) -> str:
     return host[4:] if host.startswith("www.") else host
 
 
+def _is_ip_address(host: str) -> bool:
+    if NUMERIC_HOST.fullmatch(host):
+        return True
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
 def _same_site(shown: str, actual: str) -> bool:
     return shown == actual or actual.endswith("." + shown) or shown.endswith("." + actual)
 
@@ -78,13 +93,11 @@ def find_link_indicators(content: str) -> List[str]:
         parts = _split(url)
         if not parts or parts.scheme.lower() not in ("http", "https") or not parts.hostname:
             continue
-        host = parts.hostname
-        try:
-            ipaddress.ip_address(host)
+        host = parts.hostname.rstrip(TRAILING_PUNCTUATION)
+        if _is_ip_address(host):
             found.add("link_to_ip_address")
-        except ValueError:
-            if any(label.startswith("xn--") for label in host.split(".")):
-                found.add("link_punycode_host")
+        elif any(label.startswith("xn--") for label in host.split(".")):
+            found.add("link_punycode_host")
         if "@" in parts.netloc:  # https://bank.com@evil.example goes to evil.example
             found.add("link_hidden_destination")
 
