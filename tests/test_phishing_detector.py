@@ -200,3 +200,44 @@ def test_eml_files_are_scored_from_the_command_line(tmp_path, capsys):
     output = capsys.readouterr().out
     assert "Risk Level: High" in output
     assert "dmarc_failed" in output
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        "<p>&#117;rgent</p>",
+        "<p>ur<b></b>gent</p>",
+        "<p>ur<!-- x -->gent</p>",
+        '<p>u<span style="color:red">rge</span>nt</p>',
+    ],
+)
+def test_keywords_split_by_markup_are_found(detector, html):
+    assert detector.analyze_email(html, {})["suspicious_patterns_found"] == ["urgent"]
+
+
+def test_block_elements_separate_words(detector):
+    html = "<table><tr><td>Please verify</td><td>account</td></tr></table>"
+    assert "verify.*account" in detector.analyze_email(html, {})["suspicious_patterns_found"]
+    assert detector.analyze_email("<p>ins</p><p>urgent</p>", {})["suspicious_patterns_found"] == ["urgent"]
+    assert detector.analyze_email("<p>ur</p><p>gent</p>", {})["suspicious_patterns_found"] == []
+
+
+def test_angle_brackets_in_plain_text_do_not_hide_keywords(detector):
+    text = "From: Support <urgent notice\nplease read"
+    assert detector.analyze_email(text, {})["suspicious_patterns_found"] == ["urgent"]
+
+
+def test_style_rules_are_not_displayed_text():
+    html = '<a href="https://evil.example"><style>b{color:red}</style>https://bank.example</a>'
+    assert find_link_indicators(html) == ["link_text_mismatch"]
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        '<a href="https://evil.example">https://bank.example',
+        '<a href="https://evil.example">https://bank.example<a href="https://evil.example">x</a>',
+    ],
+)
+def test_links_without_a_closing_tag_are_checked(html):
+    assert find_link_indicators(html) == ["link_text_mismatch"]

@@ -25,28 +25,63 @@ HEADER_SCORES = {
 }
 
 
-class _AnchorCollector(HTMLParser):
-    """Collect (href, visible text) for every anchor in an HTML email."""
+# Elements whose text runs on from the text around them. Every other tag ends a
+# word, so "<td>verify</td><td>account</td>" is not read as "verifyaccount".
+INLINE_TAGS = frozenset(
+    "a abbr b bdi bdo big cite code del dfn em font i ins kbd label mark q s samp "
+    "small span strike strong sub sup time tt u var wbr".split()
+)
+
+
+class _HTMLReader(HTMLParser):
+    """Collect the displayed text and every (href, anchor text) of an HTML email."""
 
     def __init__(self):
         super().__init__()
         self.anchors: List[Tuple[str, str]] = []
+        self.text: List[str] = []
         self._href = None
-        self._text: List[str] = []
+        self._anchor_start = 0
+        self._hidden = None  # the <style> or <script> being read, if any
+
+    def _end_anchor(self):
+        if self._href is not None:
+            self.anchors.append((self._href, "".join(self.text[self._anchor_start:]).strip()))
+            self._href = None
 
     def handle_starttag(self, tag, attrs):
-        if tag == "a":
+        if tag in ("style", "script"):
+            self._hidden = tag
+        elif tag == "a":
+            # Links cannot nest: like a browser, end the open one here
+            self._end_anchor()
             self._href = dict(attrs).get("href") or ""
-            self._text = []
+            self._anchor_start = len(self.text)
+        if tag not in INLINE_TAGS:
+            self.text.append(" ")
 
     def handle_data(self, data):
-        if self._href is not None:
-            self._text.append(data)
+        if self._hidden is None:
+            self.text.append(data)
 
     def handle_endtag(self, tag):
-        if tag == "a" and self._href is not None:
-            self.anchors.append((self._href, "".join(self._text).strip()))
-            self._href = None
+        if tag == self._hidden:
+            self._hidden = None
+        elif tag == "a":
+            self._end_anchor()
+        if tag not in INLINE_TAGS:
+            self.text.append(" ")
+
+    def close(self):
+        super().close()
+        self._end_anchor()  # a link that is never closed is still clickable
+
+
+def _read_html(content: str) -> _HTMLReader:
+    reader = _HTMLReader()
+    reader.feed(content)
+    reader.close()
+    return reader
 
 
 def _split(url: str):
@@ -78,9 +113,7 @@ def _same_site(shown: str, actual: str) -> bool:
 
 def find_link_indicators(content: str) -> List[str]:
     """Return the labels of deceptive-link tricks found in a plain or HTML email."""
-    collector = _AnchorCollector()
-    collector.feed(content)
-    collector.close()
+    collector = _read_html(content)
     found = set()
 
     for href, text in collector.anchors:
@@ -192,12 +225,18 @@ class PhishingDetector:
 
     def analyze_email(self, email_content: str, email_metadata: Dict) -> Dict:
         """Analyzes email content and metadata for potential phishing attempts."""
-        content = normalize_text(email_content)
+        # Keywords are looked for in the text as written and as a mail client would
+        # display it, where entities, comments and empty tags no longer split words.
+        # The written form stays because plain text may hold "<" that is not markup.
+        contents = (
+            normalize_text(email_content),
+            normalize_text("".join(_read_html(email_content).text)),
+        )
         matches = []
         risk_score = 0.0
         
         for pattern, regex in self._compiled_patterns.items():
-            if regex.search(content):
+            if any(regex.search(content) for content in contents):
                 matches.append(pattern)
                 risk_score += 0.2
 
