@@ -274,19 +274,30 @@ def print_results(results: Dict) -> None:
     print("Suspicious Patterns Found:", ", ".join(results['suspicious_patterns_found']))
 
 
-def main(argv=None):
-    """Analyse the .eml files given as arguments, or a built-in sample."""
+def main(argv=None) -> int:
+    """Analyse the .eml files given as arguments, or a built-in sample.
+
+    A file that cannot be read is reported and skipped, so one bad path does not
+    lose the results for the rest. Returns 1 if any file was skipped, else 0.
+    """
     paths = sys.argv[1:] if argv is None else argv
     detector = PhishingDetector()
 
     if paths:
+        status = 0
         for path in paths:
-            with open(path, "rb") as handle:
-                content, metadata, indicators = read_eml(handle.read())
+            try:
+                with open(path, "rb") as handle:
+                    raw = handle.read()
+            except OSError as error:
+                print(f"Cannot read {path}: {error.strerror or error}", file=sys.stderr)
+                status = 1
+                continue
+            content, metadata, indicators = read_eml(raw)
             metadata["header_indicators"] = indicators
             print(f"\n== {path}")
             print_results(detector.analyze_email(content, metadata))
-        return
+        return status
     
     sample_email = """
     URGENT: Your account will be suspended!
@@ -307,6 +318,7 @@ def main(argv=None):
     }
     
     print_results(detector.analyze_email(sample_email, sample_metadata))
+    return 0
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

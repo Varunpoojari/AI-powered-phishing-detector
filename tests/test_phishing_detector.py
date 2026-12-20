@@ -195,11 +195,23 @@ def test_eml_files_are_scored_from_the_command_line(tmp_path, capsys):
         body="URGENT: verify your account",
     ))
 
-    main([str(path)])
+    assert main([str(path)]) == 0
 
     output = capsys.readouterr().out
     assert "Risk Level: High" in output
     assert "dmarc_failed" in output
+
+
+def test_an_unreadable_file_is_skipped_and_the_rest_are_scored(tmp_path, capsys):
+    good = tmp_path / "message.eml"
+    good.write_bytes(eml(body="URGENT: verify your account"))
+
+    status = main([str(tmp_path / "missing.eml"), str(tmp_path), str(good)])
+
+    captured = capsys.readouterr()
+    assert status == 1
+    assert "Cannot read" in captured.err and "missing.eml" in captured.err
+    assert f"== {good}" in captured.out and "Risk Level" in captured.out
 
 
 @pytest.mark.parametrize(
