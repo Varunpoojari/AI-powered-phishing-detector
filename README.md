@@ -1,30 +1,27 @@
-# AI-Powered Phishing Email Detector
+# Phishing Email Detector
 
-A Python-based tool that uses Natural Language Processing techniques to detect potential phishing attempts in emails.
+A rule-based Python tool that scores an email for signs of phishing. It uses keyword patterns, link checks and email headers. There is no trained model in this version, despite the repository name.
 
-## Features
+## What it checks
 
-- Analyzes email content for suspicious phrases
-- Flags deceptive links: visible address that differs from the real destination, IP-address and punycode hosts, and `user@host` tricks
-- Reads real `.eml` files and checks headers: Reply-To domain mismatch and SPF, DKIM or DMARC failures
-- Provides risk scoring and classification
-- Easy to use and extend
+- **Wording:** phrases such as "verify your account" or "password expired", including ones hidden with zero-width characters, fullwidth letters or HTML tags
+- **Links:** visible address that differs from the real destination, IP-address and punycode hosts, and `user@host` tricks
+- **Headers in `.eml` files:** a Reply-To domain that differs from the sender's, and SPF, DKIM or DMARC failures
 
-## Installation
+Each sign adds to a risk score between 0 and 1, reported as Safe, Low, Medium or High.
 
-1. Clone the repository:
+## Run it
+
+It needs Python 3.8 or later and no other packages.
+
 ```bash
 git clone https://github.com/Varunpoojari/AI-powered-phishing-detector.git
 cd AI-powered-phishing-detector
-```
-
-2. Run the detector:
-```bash
 python3 src/phishing_detector.py                 # built-in sample
 python3 src/phishing_detector.py message.eml     # your own messages
 ```
 
-## Usage
+## Use it from Python
 
 ```python
 from phishing_detector import PhishingDetector  # with src/ on PYTHONPATH
@@ -34,10 +31,20 @@ results = detector.analyze_email(email_content, email_metadata)
 print(results)
 ```
 
-## Contributing
+## Limits
 
-Pull requests are welcome! For major changes, please open an issue first to discuss what you would like to change.
+- The scores are set by hand, and I have not measured them on a real set of phishing emails.
+- The wording checks are in English only.
+- Look-alike letters from other alphabets in the text are not detected.
+- A "Safe" result does not mean the email is safe.
+
+## Test
+
+```bash
+pip install pytest
+pytest
+```
 
 ## License
 
-[MIT](https://choosealicense.com/licenses/mit/)
+[MIT](LICENSE)
