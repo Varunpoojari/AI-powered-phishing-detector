@@ -23,6 +23,26 @@ HEADER_SCORES = {
     "dkim_failed": 0.2,
     "dmarc_failed": 0.4,
 }
+ATTACHMENT_SCORES = {
+    "dangerous_attachment": 0.4,
+    "disguised_attachment_name": 0.3,
+}
+INDICATOR_SCORES = {**HEADER_SCORES, **ATTACHMENT_SCORES}
+# Attachment types that run code, open a credential page or mount a disk image
+# when double-clicked. Mail filters often let them through inside a message
+# that otherwise looks harmless. Archives are left out: they are common in
+# ordinary mail and would make the check too noisy.
+DANGEROUS_EXTENSIONS = frozenset(
+    "exe scr com pif bat cmd js jse vbs vbe wsf wsh hta lnk msi ps1 jar cpl reg "
+    "chm iso img vhd vhdx html htm shtml svg one".split()
+)
+# Extensions that make a second, real extension look like a harmless document
+DECOY_EXTENSIONS = frozenset(
+    "pdf doc docx xls xlsx ppt pptx txt rtf jpg jpeg png gif csv".split()
+)
+# Right-to-left override and isolate characters, which display "invoice_fdp.exe"
+# with its letters reversed so that it appears to end in ".pdf"
+BIDI_CONTROLS = re.compile("[\u202a-\u202e\u2066-\u2069]")
 
 
 # Elements whose text runs on from the text around them. Every other tag ends a
@@ -163,6 +183,29 @@ def find_header_indicators(message) -> List[str]:
     return found
 
 
+def find_attachment_indicators(message) -> List[str]:
+    """Return labels for risky attachments of a parsed email message."""
+    found = set()
+    for part in message.walk():
+        name = part.get_filename()
+        if not name:
+            continue
+        name = str(name).strip().lower()
+        if BIDI_CONTROLS.search(name):
+            found.add("disguised_attachment_name")
+            name = BIDI_CONTROLS.sub("", name)
+        # Windows drops trailing dots and spaces, so "a.exe. " opens as "a.exe"
+        parts = name.rstrip(". ").split(".")
+        if len(parts) < 2:
+            continue
+        extension = parts[-1]
+        if extension in DANGEROUS_EXTENSIONS:
+            found.add("dangerous_attachment")
+            if len(parts) > 2 and parts[-2].strip() in DECOY_EXTENSIONS:
+                found.add("disguised_attachment_name")
+    return sorted(found)
+
+
 def _part_text(part) -> str:
     try:
         return part.get_content()
@@ -171,7 +214,7 @@ def _part_text(part) -> str:
 
 
 def read_eml(raw: bytes) -> Tuple[str, Dict, List[str]]:
-    """Parse a raw email into (body text, metadata, header indicators)."""
+    """Parse a raw email into (body text, metadata, header and attachment indicators)."""
     message = message_from_bytes(raw, policy=policy.default)
     body = "\n".join(
         _part_text(part)
@@ -185,7 +228,8 @@ def read_eml(raw: bytes) -> Tuple[str, Dict, List[str]]:
         "subject": subject,
         "date": str(message["Date"] or ""),
     }
-    return f"{subject}\n{body}", metadata, find_header_indicators(message)
+    indicators = find_header_indicators(message) + find_attachment_indicators(message)
+    return f"{subject}\n{body}", metadata, indicators
 
 
 def normalize_text(text: str) -> str:
@@ -248,7 +292,7 @@ class PhishingDetector:
         
         for label in email_metadata.get("header_indicators", []):
             matches.append(label)
-            risk_score += HEADER_SCORES[label]
+            risk_score += INDICATOR_SCORES[label]
 
         risk_score = min(risk_score, 1.0)
         

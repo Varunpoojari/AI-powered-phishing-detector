@@ -5,6 +5,8 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+from email.message import EmailMessage  # noqa: E402
+
 from phishing_detector import (  # noqa: E402
     PhishingDetector,
     find_link_indicators,
@@ -253,3 +255,49 @@ def test_style_rules_are_not_displayed_text():
 )
 def test_links_without_a_closing_tag_are_checked(html):
     assert find_link_indicators(html) == ["link_text_mismatch"]
+
+
+def with_attachments(*names):
+    message = EmailMessage()
+    message["From"] = "billing@shop.example"
+    message["Subject"] = "Your invoice"
+    message.set_content("Please find your invoice attached.")
+    for name in names:
+        message.add_attachment(b"data", maintype="application", subtype="octet-stream",
+                               filename=name)
+    return message.as_bytes()
+
+
+def test_document_attachments_are_not_flagged():
+    assert read_eml(with_attachments("invoice.pdf", "report.final.docx", "notes"))[2] == []
+
+
+@pytest.mark.parametrize("name", ["setup.EXE", "invoice.js", "login.html", "scan.iso", "a.lnk"])
+def test_attachments_that_run_or_open_pages_are_flagged(name):
+    assert read_eml(with_attachments(name))[2] == ["dangerous_attachment"]
+
+
+@pytest.mark.parametrize("name", ["invoice.pdf.exe", "photo.jpg .scr", "statement.pdf.html. "])
+def test_document_extension_in_front_of_a_dangerous_one_is_flagged(name):
+    assert read_eml(with_attachments(name))[2] == [
+        "dangerous_attachment",
+        "disguised_attachment_name",
+    ]
+
+
+def test_right_to_left_override_in_a_file_name_is_flagged():
+    # Displays as "invoice_exe.pdf" but is "invoice_\u202efdp.exe"
+    assert read_eml(with_attachments("invoice_\u202efdp.exe"))[2] == [
+        "dangerous_attachment",
+        "disguised_attachment_name",
+    ]
+
+
+def test_attachment_indicators_add_to_the_score(detector):
+    content, metadata, indicators = read_eml(with_attachments("invoice.pdf.exe"))
+    metadata["header_indicators"] = indicators
+
+    result = detector.analyze_email(content, metadata)
+
+    assert result["risk_score"] == pytest.approx(0.7)
+    assert result["risk_level"] == "Medium"
