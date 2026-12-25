@@ -150,7 +150,10 @@ def find_link_indicators(content: str) -> List[str]:
         host = parts.hostname.rstrip(TRAILING_PUNCTUATION)
         if _is_ip_address(host):
             found.add("link_to_ip_address")
-        elif any(label.startswith("xn--") for label in host.split(".")):
+        elif not host.isascii() or any(label.startswith("xn--") for label in host.split(".")):
+            # An internationalised host is the same trick whether the link is
+            # written in punycode or, as mail clients accept, in Unicode:
+            # "https://pаypal.com" with a Cyrillic "а" opens xn--pypal-4ve.com
             found.add("link_punycode_host")
         if "@" in parts.netloc:  # https://bank.com@evil.example goes to evil.example
             found.add("link_hidden_destination")

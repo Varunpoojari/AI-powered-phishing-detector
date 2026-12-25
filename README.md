@@ -5,7 +5,7 @@ A rule-based Python tool that scores an email for signs of phishing. It uses key
 ## What it checks
 
 - **Wording:** phrases such as "verify your account" or "password expired", including ones hidden with zero-width characters, fullwidth letters or HTML tags
-- **Links:** visible address that differs from the real destination, IP-address and punycode hosts, and `user@host` tricks
+- **Links:** visible address that differs from the real destination, IP-address and internationalised (punycode or Unicode) hosts, and `user@host` tricks
 - **Headers in `.eml` files:** a Reply-To domain that differs from the sender's, and SPF, DKIM or DMARC failures
 - **Attachments in `.eml` files:** file types that run code, open a web page or mount a disk image (`.exe`, `.js`, `.html`, `.iso`, `.lnk` and similar), and names disguised as documents with a double extension (`invoice.pdf.exe`) or a right-to-left override character. Archives are not flagged.
 

@@ -100,6 +100,9 @@ def test_obfuscated_keywords_are_detected(detector, text):
         ('<A HREF="https://mybank.com.evil.example">https://mybank.com</A>', "link_text_mismatch"),
         ("Sign in at http://203.0.113.7/login today", "link_to_ip_address"),
         ("See https://xn--mybnk-3ve.example/", "link_punycode_host"),
+        ("Log in at https://p\u0430ypal.com/login", "link_punycode_host"),
+        ('<a href="https://\u0430pple.com/id">Apple ID</a>', "link_punycode_host"),
+        ("Pay at https://mybank\u3002com/invoice", "link_punycode_host"),
         ("See https://mybank.com@evil.example/", "link_hidden_destination"),
     ],
 )
