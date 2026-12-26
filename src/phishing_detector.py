@@ -105,6 +105,9 @@ def _read_html(content: str) -> _HTMLReader:
 
 
 def _split(url: str):
+    # Browsers read "\" as "/" in web addresses, so "https://evil.example\.bank.com"
+    # opens evil.example; urlsplit would take the whole of it as the host
+    url = url.replace("\\", "/")
     try:
         return urlsplit(url if "://" in url else "//" + url)
     except ValueError:  # e.g. an unclosed IPv6 bracket

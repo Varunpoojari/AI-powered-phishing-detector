@@ -104,6 +104,9 @@ def test_obfuscated_keywords_are_detected(detector, text):
         ('<a href="https://\u0430pple.com/id">Apple ID</a>', "link_punycode_host"),
         ("Pay at https://mybank\u3002com/invoice", "link_punycode_host"),
         ("See https://mybank.com@evil.example/", "link_hidden_destination"),
+        # A browser reads "\" as "/", so these open evil.example and 203.0.113.5
+        ('<a href="https://evil.example\\.mybank.com/">mybank.com</a>', "link_text_mismatch"),
+        ("Sign in at https://203.0.113.5\\.mybank.com/login", "link_to_ip_address"),
     ],
 )
 def test_deceptive_links_are_reported(content, label):
