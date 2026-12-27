@@ -43,6 +43,7 @@ DECOY_EXTENSIONS = frozenset(
 # Right-to-left override and isolate characters, which display "invoice_fdp.exe"
 # with its letters reversed so that it appears to end in ".pdf"
 BIDI_CONTROLS = re.compile("[\u202a-\u202e\u2066-\u2069]")
+C0_CONTROL_OR_SPACE = "".join(map(chr, range(0x21)))
 
 
 # Elements whose text runs on from the text around them. Every other tag ends a
@@ -75,7 +76,8 @@ class _HTMLReader(HTMLParser):
         elif tag == "a":
             # Links cannot nest: like a browser, end the open one here
             self._end_anchor()
-            self._href = dict(attrs).get("href") or ""
+            # Browsers drop control characters and spaces around an href
+            self._href = (dict(attrs).get("href") or "").strip(C0_CONTROL_OR_SPACE)
             self._anchor_start = len(self.text)
         if tag not in INLINE_TAGS:
             self.text.append(" ")
@@ -140,7 +142,9 @@ def find_link_indicators(content: str) -> List[str]:
     found = set()
 
     for href, text in collector.anchors:
-        if href.lower().startswith(("http://", "https://")) and ADDRESS_TEXT.match(text):
+        # Parsed rather than prefix-matched, so "https:\\evil.example" counts too
+        parts = _split(href)
+        if parts and parts.scheme.lower() in ("http", "https") and ADDRESS_TEXT.match(text):
             shown, actual = _host(text), _host(href)
             if shown and actual and not _same_site(shown, actual):
                 found.add("link_text_mismatch")

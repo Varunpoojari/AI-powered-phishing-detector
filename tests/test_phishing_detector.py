@@ -107,6 +107,9 @@ def test_obfuscated_keywords_are_detected(detector, text):
         # A browser reads "\" as "/", so these open evil.example and 203.0.113.5
         ('<a href="https://evil.example\\.mybank.com/">mybank.com</a>', "link_text_mismatch"),
         ("Sign in at https://203.0.113.5\\.mybank.com/login", "link_to_ip_address"),
+        # A browser also drops spaces around an href and reads "https:\\" as "https://"
+        ('<a href=" https://evil.example/">www.mybank.com</a>', "link_text_mismatch"),
+        ('<a href="https:\\\\evil.example/">www.mybank.com</a>', "link_text_mismatch"),
     ],
 )
 def test_deceptive_links_are_reported(content, label):
