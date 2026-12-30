@@ -172,6 +172,16 @@ def test_reply_to_another_domain_is_flagged():
     assert read_eml(eml("Reply-To: help@evil.example\n"))[2] == ["reply_to_domain_mismatch"]
 
 
+def test_every_reply_to_address_is_checked():
+    # A reply goes to both, so listing the sender's own address first hides nothing
+    for header in (
+        "Reply-To: help@bank.example, collect@evil.example\n",
+        "Reply-To: Bank <help@bank.example>, Ops <collect@evil.example>\n",
+    ):
+        assert read_eml(eml(header))[2] == ["reply_to_domain_mismatch"], header
+    assert read_eml(eml("Reply-To: help@bank.example, team@mail.bank.example\n"))[2] == []
+
+
 def test_authentication_failures_are_flagged():
     header = "Authentication-Results: mx.example; spf=fail; dkim=fail; dmarc=fail\n"
 

@@ -3,7 +3,7 @@ import re
 import sys
 import unicodedata
 from email import message_from_bytes, policy
-from email.utils import parseaddr
+from email.utils import getaddresses, parseaddr
 from html.parser import HTMLParser
 from typing import Dict, List, Tuple
 from urllib.parse import urlsplit
@@ -173,12 +173,23 @@ def _address_domain(header_value) -> str:
     return address.rpartition("@")[2].lower() if "@" in address else ""
 
 
+def _address_domains(header_value) -> List[str]:
+    """Domains of every address in a header such as Reply-To, which may hold several."""
+    return [
+        address.rpartition("@")[2].lower()
+        for _, address in getaddresses([str(header_value or "")])
+        if "@" in address
+    ]
+
+
 def find_header_indicators(message) -> List[str]:
     """Return labels for suspicious headers of a parsed email message."""
     found = []
 
-    sender, reply_to = _address_domain(message["From"]), _address_domain(message["Reply-To"])
-    if sender and reply_to and not _same_site(sender, reply_to):
+    # A reply goes to every Reply-To address, so the sender's own address listed
+    # first must not hide a second one somewhere else
+    sender = _address_domain(message["From"])
+    if sender and any(not _same_site(sender, domain) for domain in _address_domains(message["Reply-To"])):
         found.append("reply_to_domain_mismatch")
 
     # Only the first Authentication-Results header is read: receiving servers add
